@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Keyboard Lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Tune a magnetic keyboard from the browser: live key travel, press points, rapid trigger, Fast Press, and a switch health check.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="Keyboard Lab">
+<meta property="og:description" content="Tune a magnetic keyboard from the browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='7' width='26' height='18' rx='5' fill='%23161616'/%3E%3Crect x='7' y='11' width='6' height='6' rx='1.5' fill='%23ffffff'/%3E%3Crect x='15' y='11' width='10' height='6' rx='1.5' fill='%23555555'/%3E%3C/svg%3E">
+<style>
+  /* Black and white: no tint anywhere. Amber and red are kept for warnings only. Surfaces get lighter as they come forward; borders are see-through white. */
+  :root {
+    color-scheme: dark;
+    --h: 165;
+    --bg:      oklch(0 0 0);
+    --s1:      oklch(0.125 0 0);
+    --s2:      oklch(0.17 0 0);
+    --s3:      oklch(0.23 0 0);
+    --text:    oklch(0.97 0 0);
+    --dim:     oklch(0.70 0 0);
+    --faint:   oklch(0.52 0 0);
+    --accent:  oklch(0.97 0 0);
+    --accent-ink: oklch(0.10 0 0);
+    --accent-soft: oklch(0.97 0 0 / 0.12);
+    --warn:    oklch(0.84 0.13 80);
+    --bad:     oklch(0.74 0.16 25);
+    --line:    rgb(255 255 255 / 0.08);
+    --line2:   rgb(255 255 255 / 0.14);
+    --r-card: 20px; --pad-card: 22px; --r-in: calc(var(--r-card) - 12px); --r-key: 9px;
+    --ease: cubic-bezier(.2,.8,.2,1);
+    --mono: "Cascadia Code","Cascadia Mono",Consolas,ui-monospace,monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scrollbar-gutter: stable; }
+  body { margin:0; min-height:100svh; background:var(--bg); color:var(--text); font:15px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; overflow-x:hidden;
+         background-image: radial-gradient(900px 480px at 50% -160px in oklch, oklch(0.30 0 0 / .32), transparent 70%); background-repeat:no-repeat; }
+  .num, td, .big, .k small { font-variant-numeric: tabular-nums slashed-zero; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
+  ::selection { background:var(--accent-soft); }
+
+  header { position:sticky; top:0; z-index:10; display:flex; align-items:center; gap:18px; padding:12px 28px; background:oklch(0 0 0 / .78); backdrop-filter:blur(14px) saturate(1.2); border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.16em; font-size:13px; white-space:nowrap; }
+  .brand i { width:22px; height:14px; border-radius:4px; background:linear-gradient(135deg in oklch, var(--accent), oklch(0.55 0 0)); display:block; }
+  nav { display:flex; gap:2px; position:relative; }
+  nav button { position:relative; background:none; border:0; color:var(--dim); padding:8px 14px; border-radius:10px; font:inherit; font-weight:600; cursor:pointer; white-space:nowrap; transition:color .2s var(--ease); z-index:1; }
+  nav button:hover { color:var(--text); } nav button.on { color:var(--text); }
+  #navpill { position:absolute; top:0; height:100%; border-radius:10px; background:var(--s2); border:1px solid var(--line); transition:left .32s var(--ease), width .32s var(--ease); z-index:0; }
+  .spacer { flex:1; }
+  .chip { display:inline-flex; align-items:center; gap:8px; font-size:13px; font-weight:600; color:var(--dim); border:1px solid var(--line2); border-radius:999px; padding:6px 13px; white-space:nowrap; }
+  .chip::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--faint); }
+  .chip.ok { color:var(--text); } .chip.ok::before { background:var(--accent); box-shadow:0 0 0 4px var(--accent-soft); }
+  .chip.bad::before { background:var(--warn); }
+  .chip.busy { background:linear-gradient(100deg in oklch, var(--dim) 30%, var(--text) 50%, var(--dim) 70%); background-size:220% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:shim 1.4s linear infinite; }
+  @keyframes shim { to { background-position:-220% 0; } }
+
+  button.pri, button.sec { position:relative; border-radius:11px; padding:10px 18px; font:inherit; font-weight:650; cursor:pointer; white-space:nowrap; transition:transform .12s var(--ease), background .2s, opacity .2s; overflow:hidden; }
+  button.pri { background:var(--accent); color:var(--accent-ink); border:0; box-shadow:0 6px 22px -8px oklch(0.86 0 var(--h) / .55); }
+  button.sec { background:var(--s2); color:var(--text); border:1px solid var(--line2); }
+  button.pri:hover:not(:disabled), button.sec:hover:not(:disabled) { transform:translateY(-1px); }
+  button.pri:active:not(:disabled), button.sec:active:not(:disabled) { transform:scale(.97); }
+  button:disabled { opacity:.38; cursor:default; box-shadow:none; }
+  button .lbl { display:inline-block; transition:transform .28s var(--ease), opacity .2s, filter .2s; }
+  button.swap .lbl { transform:translateY(-8px); opacity:0; filter:blur(4px); }
+  .shake { animation:shake .34s var(--ease); }
+  @keyframes shake { 20%{transform:translateX(-5px)} 45%{transform:translateX(5px)} 70%{transform:translateX(-3px)} 100%{transform:none} }
+  select { background:var(--s2); color:var(--text); border:1px solid var(--line2); border-radius:10px; padding:8px 10px; font:inherit; }
+
+  main { max-width:1120px; margin:0 auto; padding:28px 28px 80px; }
+  .page { display:none; } .page.on { display:block; animation:rise .38s var(--ease); }
+  @keyframes rise { from { opacity:0; transform:translateY(8px); } }
+  .hero { margin:6px 0 20px; }
+  .hero h1 { margin:0; font-size:28px; font-weight:680; letter-spacing:-.01em; }
+  .hero p { margin:6px 0 0; color:var(--dim); max-width:62ch; }
+  .card { background:var(--s1); border:1px solid var(--line); border-radius:var(--r-card); padding:var(--pad-card); margin-bottom:16px; }
+  .card h2 { margin:0; font-size:16px; font-weight:650; }
+  .card .sub { margin:4px 0 0; color:var(--dim); font-size:14px; max-width:70ch; }
+  .head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:16px; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
+  .stat { background:var(--s2); border:1px solid var(--line); border-radius:var(--r-in); padding:14px 16px; }
+  .stat .cap { color:var(--dim); font-size:13px; font-weight:600; }
+  .big { font-size:28px; font-weight:680; letter-spacing:-.01em; line-height:1.2; }
+  .pop { display:inline-block; animation:pop .32s var(--ease); }
+  @keyframes pop { from { transform:translateY(7px) scale(.94); opacity:0; filter:blur(3px); } }
+  .muted { color:var(--dim); } .good { color:var(--accent); } .warm { color:var(--warn); }
+
+  /* keyboard */
+  .kbwrap { background:var(--s2); border:1px solid var(--line); border-radius:var(--r-in); padding:14px; perspective:1400px; }
+  .kb { display:flex; flex-direction:column; gap:5px; user-select:none; --u:calc((min(1064px, 100vw - 56px) - 72px - 70px) / 15); transform:rotateX(7deg); transform-origin:50% 100%; transition:transform .5s var(--ease); }
+  .kbwrap:hover .kb { transform:rotateX(2deg); }
+  .kr { display:flex; gap:5px; justify-content:center; }
+  .k { position:relative; height:calc(var(--u) * .94); border-radius:var(--r-key); background:linear-gradient(180deg in oklch, var(--s3), oklch(0.245 0 var(--h))); border:1px solid var(--line2); border-bottom-width:3px; border-bottom-color:rgb(0 0 0 / .45);
+       display:flex; align-items:center; justify-content:center; overflow:hidden; color:var(--dim); font-size:12.5px; font-weight:650; transition:transform .06s linear, border-color .2s, box-shadow .2s, color .2s; }
+  .k i { position:absolute; inset:auto 0 0 0; height:0; background:linear-gradient(0deg in oklch, var(--accent), oklch(0.86 0 var(--h) / .25)); opacity:.75; }
+  .k b { position:relative; font-weight:650; }
+  .k small { position:absolute; right:6px; top:3px; font-size:10.5px; font-weight:600; color:var(--faint); }
+  .k.down { color:var(--text); border-color:oklch(0.86 0 var(--h) / .55); }
+  .k.pick { cursor:pointer; } .k.pick:hover { border-color:var(--line2); color:var(--text); transform:translateY(-1px); }
+  .k.sel { color:var(--accent-ink); background:var(--accent); border-color:transparent; border-bottom-color:oklch(0.62 0 var(--h)); }
+  .k.sel small { color:var(--accent-ink); opacity:.7; }
+  .k.h-good i, .k.h-warn i, .k.h-bad i { height:100%; opacity:.22; }
+  .k.h-good i { background:var(--accent); } .k.h-warn i { background:var(--warn); opacity:.4; } .k.h-bad i { background:var(--bad); opacity:.5; }
+  .k.h-warn, .k.h-bad { color:var(--text); }
+  .k.r-move { color:var(--accent-ink); background:var(--accent); border-color:transparent; border-bottom-color:oklch(0.62 0 var(--h)); }
+  .k.r-abil { color:oklch(0.25 0.05 80); background:var(--warn); border-color:transparent; border-bottom-color:oklch(0.62 0.11 80); }
+  .legend { display:flex; gap:18px; flex-wrap:wrap; color:var(--dim); font-size:13.5px; font-weight:600; margin-top:14px; }
+  .legend i { display:inline-block; width:12px; height:12px; border-radius:4px; margin-right:7px; vertical-align:-1px; }
+  .hist div.over { background:var(--warn); } .hist div.clean { background:var(--accent); }
+  .k.skel { background:linear-gradient(100deg in oklch, var(--s2) 30%, var(--s3) 50%, var(--s2) 70%); background-size:220% 100%; animation:shim 1.3s linear infinite; }
+
+  /* controls */
+  label.f { display:flex; flex-direction:column; gap:8px; }
+  label.f .t { display:flex; justify-content:space-between; align-items:baseline; font-size:13.5px; font-weight:600; color:var(--dim); }
+  label.f .t span { color:var(--text); font-size:15px; }
+  label.f .hint { font-size:13px; color:var(--faint); }
+  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:999px; background:linear-gradient(90deg, var(--accent) var(--p,50%), var(--s3) var(--p,50%)); outline-offset:6px; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:18px; height:18px; border-radius:50%; background:var(--text); border:0; box-shadow:0 2px 10px rgb(0 0 0 / .5); cursor:pointer; transition:transform .15s var(--ease); }
+  input[type=range]:active::-webkit-slider-thumb { transform:scale(1.2); }
+  .seg { display:inline-flex; background:var(--s2); border:1px solid var(--line); border-radius:12px; padding:3px; }
+  .seg button { background:none; border:0; color:var(--dim); padding:8px 14px; border-radius:9px; font:inherit; font-weight:600; cursor:pointer; white-space:nowrap; transition:background .2s, color .2s; }
+  .seg button.on { background:var(--s3); color:var(--text); }
+  .switch { display:inline-flex; align-items:center; gap:12px; cursor:pointer; font-weight:650; }
+  .switch input { position:absolute; opacity:0; }
+  .switch s { width:42px; height:24px; border-radius:999px; background:var(--s3); border:1px solid var(--line2); position:relative; transition:background .25s; flex:none; }
+  .switch s::after { content:""; position:absolute; left:2px; top:2px; width:18px; height:18px; border-radius:50%; background:var(--dim); transition:transform .28s var(--ease), background .25s; }
+  .switch input:checked + s { background:var(--accent); border-color:transparent; }
+  .switch input:checked + s::after { transform:translateX(18px); background:var(--accent-ink); }
+  .switch input:focus-visible + s { outline:2px solid var(--accent); outline-offset:2px; }
+  .feature { display:grid; grid-template-columns:1fr; gap:16px; }
+  .feature.off .body { opacity:.38; pointer-events:none; filter:saturate(.5); }
+  .body { transition:opacity .3s, filter .3s; }
+
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { text-align:right; padding:8px 12px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--faint); font-weight:650; font-size:12.5px; }
+  tbody tr { animation:rise .3s var(--ease); }
+  .scroll { max-height:340px; overflow-y:auto; -webkit-mask-image:linear-gradient(180deg, #000 85%, transparent); mask-image:linear-gradient(180deg, #000 85%, transparent); }
+  .tag { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12.5px; font-weight:650; }
+  .tag.g { background:var(--accent-soft); color:var(--accent); } .tag.w { background:oklch(0.84 0.13 80 / .16); color:var(--warn); } .tag.b { background:oklch(0.74 0.16 25 / .18); color:var(--bad); }
+
+  .hist { display:flex; align-items:flex-end; gap:3px; height:130px; margin:18px 0 6px; }
+  .hist div { flex:1; background:var(--s3); border-radius:3px 3px 0 0; min-height:2px; transition:height .35s var(--ease), background .3s; }
+  .hist div.fast { background:var(--accent); }
+  .axis { display:flex; justify-content:space-between; color:var(--faint); font-size:12.5px; font-weight:600; }
+  .bar { height:8px; border-radius:999px; background:var(--s3); overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; border-radius:999px; background:linear-gradient(90deg in oklch, oklch(0.55 0 0), var(--accent)); transition:width .4s var(--ease); }
+  .steps { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
+  .step { flex:1; min-width:190px; background:var(--s2); border:1px solid var(--line); border-radius:var(--r-in); padding:12px 14px; color:var(--dim); font-weight:600; transition:border-color .3s, color .3s; }
+  .step b { display:block; color:var(--faint); font-size:12.5px; }
+  .step.now { border-color:oklch(0.86 0 var(--h) / .6); color:var(--text); } .step.done { color:var(--accent); }
+  pre { margin:0; font:12.5px/1.5 var(--mono); font-variant-numeric:slashed-zero; color:var(--dim); white-space:pre-wrap; word-break:break-all; max-height:220px; overflow:auto; }
+
+  #toasts { position:fixed; right:22px; bottom:22px; display:flex; flex-direction:column; gap:10px; z-index:30; }
+  .toast { display:flex; align-items:center; gap:12px; background:var(--s3); border:1px solid var(--line2); border-radius:14px; padding:12px 16px; font-weight:600; box-shadow:0 18px 40px -18px oklch(0.1 0 var(--h)); animation:tin .34s var(--ease); max-width:380px; }
+  .toast.out { animation:tout .26s var(--ease) forwards; }
+  @keyframes tin { from { transform:translateY(14px) scale(.96); opacity:0; } } @keyframes tout { to { transform:translateY(8px) scale(.97); opacity:0; } }
+  .check { width:22px; height:22px; flex:none; } .check circle { fill:var(--accent); } .check path { fill:none; stroke:var(--accent-ink); stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:20; stroke-dashoffset:20; animation:draw .4s .1s var(--ease) forwards; }
+  .toast.err .check circle { fill:var(--warn); }
+  @keyframes draw { to { stroke-dashoffset:0; } }
+  body.std .fw { display:none !important; }
+  .note { border-color:var(--line2); } .note ul { margin:10px 0 0; padding-left:20px; color:var(--dim); font-size:14px; } .note a { color:var(--text); }
+  textarea { width:100%; height:200px; margin-top:12px; background:var(--s2); color:var(--text); border:1px solid var(--line2); border-radius:10px; padding:10px; font:12.5px/1.5 var(--mono); }
+  @media (max-width:820px) { header { flex-wrap:wrap; padding:12px 16px; } main { padding:20px 16px 70px; } nav { order:3; width:100%; overflow-x:auto; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; } .kb { transform:none; } }
+</style>
+</head>
+<body class="std">
+<header>
+  <div class="brand"><i></i>KEYBOARD LAB</div>
+  <nav id="nav"><div id="navpill"></div>
+    <button data-p="live" class="on">Live</button><button data-p="perf">Performance</button><button data-p="fast" class="fw">Fast Press</button><button data-p="setup">Setups</button><button data-p="coach" class="fw">Coach</button><button data-p="learn" class="fw">Learn</button><button data-p="health">Health</button><button data-p="device">Device</button>
+  </nav>
+  <div class="spacer"></div>
+  <select id="devs" title="Choose which keyboard to use" hidden></select>
+  <span id="status" class="chip">Not connected</span>
+  <button id="connect" class="pri"><span class="lbl">Connect keyboard</span></button>
+</header>
+
+<main>
+  <div class="card note" id="banner"></div>
+  <section class="page on" id="p-live">
+    <div class="hero"><h1>See every key move</h1><p>Each key fills as you press it. The number in its corner is how deep it is right now, in millimetres.</p></div>
+    <div class="card"><div class="kbwrap"><div class="kb" id="kb-live"></div></div></div>
+    <div class="cols">
+      <div class="card">
+        <div class="head"><div><h2>Presses your PC received</h2><p class="sub">Counts the instant a press arrives, rapid trigger re-presses included. Keep this tab in front.</p></div><button id="clear" class="sec"><span class="lbl">Clear</span></button></div>
+        <div id="counts" class="big muted">Press a letter key</div>
+      </div>
+      <div class="card fw">
+        <h2>Right now</h2><p class="sub">What the keyboard's extra features did in the last few seconds.</p>
+        <div class="row" style="margin-top:14px;gap:10px">
+          <div class="stat" style="flex:1"><div class="cap">Fired early</div><div class="big" id="n-early">0</div></div>
+          <div class="stat" style="flex:1"><div class="cap">Released early</div><div class="big" id="n-rel">0</div></div>
+          <div class="stat" style="flex:1"><div class="cap">Slips blocked</div><div class="big" id="n-slip">0</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Recent presses</h2><p class="sub">A row appears when a key comes all the way back up.</p>
+      <div class="scroll" style="margin-top:12px"><table id="log"><thead><tr><th>Key</th><th class="fw">Peak speed</th><th>Deepest</th><th class="fw">Fired early at</th><th>PC presses</th><th>When</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="page" id="p-perf">
+    <div class="hero"><h1>Set how each key responds</h1><p>Pick the keys, set them once, and the keyboard keeps the settings. The number on each key is where it fires.</p></div>
+    <div class="card">
+      <div class="head"><div><h2>Choose keys</h2><p class="sub">Click keys to select them.</p></div>
+        <div class="row"><button class="sec" id="sel-wasd"><span class="lbl">WASD</span></button><button class="sec" id="sel-all"><span class="lbl">All</span></button><button class="sec" id="sel-none"><span class="lbl">None</span></button></div></div>
+      <div class="kbwrap"><div class="kb" id="kb-perf"></div></div>
+    </div>
+    <div class="card">
+      <div class="head"><div><h2>Settings for <span id="selcount">0 keys</span></h2><p class="sub">Showing the first selected key. Apply writes these to every selected key.</p></div>
+        <div class="seg" id="mode"><button data-m="0">Normal</button><button data-m="2">Rapid trigger</button><button data-m="1">Continuous rapid trigger</button></div></div>
+      <div class="cols">
+        <label class="f"><div class="t">Press point<span class="num" id="v-act"></span></div><input type="range" id="f-act" min="0.1" max="3.3" step="0.05"><div class="hint">How deep a key goes before it counts.</div></label>
+        <label class="f rt"><div class="t">Rapid trigger starts at<span class="num" id="v-rtf"></span></div><input type="range" id="f-rtf" min="0.1" max="3.3" step="0.05"><div class="hint">First press depth in rapid trigger modes.</div></label>
+        <label class="f rt"><div class="t">Re-press sensitivity<span class="num" id="v-rtp"></span></div><input type="range" id="f-rtp" min="0.05" max="2" step="0.05"><div class="hint">Downward movement that presses again.</div></label>
+        <label class="f rt"><div class="t">Release sensitivity<span class="num" id="v-rtr"></span></div><input type="range" id="f-rtr" min="0.05" max="2" step="0.05"><div class="hint">Upward movement that lets go.</div></label>
+        <label class="f"><div class="t">Top dead zone<span class="num" id="v-dzt"></span></div><input type="range" id="f-dzt" min="0" max="1" step="0.05"><div class="hint">Ignored travel at the top.</div></label>
+        <label class="f"><div class="t">Bottom dead zone<span class="num" id="v-dzb"></span></div><input type="range" id="f-dzb" min="0" max="1" step="0.05"><div class="hint">Ignored travel at the bottom.</div></label>
+      </div>
+      <div class="row" style="margin-top:22px"><button id="apply" class="pri" disabled><span class="lbl">Apply to selected keys</span></button><span id="applied" class="muted"></span></div>
+    </div>
+  </section>
+
+  <section class="page" id="p-fast">
+    <div class="hero"><h1>Faster keys without hair triggers</h1><p>Three features that read how a key is moving, not just how deep it is. They run inside the keyboard.</p></div>
+    <div id="fast-off" class="card warm" hidden>This keyboard is running standard firmware, so these features are not available on it.</div>
+    <div id="fast-on">
+      <div class="card feature" id="ft-press">
+        <div class="head" style="margin:0"><div><h2>Fast Press</h2><p class="sub">A press faster than the speed line fires at the early depth. Slow movement still has to reach the key's normal press point.</p></div><label class="switch"><input type="checkbox" id="fp-on" checked><s></s></label></div>
+        <div class="cols body">
+          <label class="f"><div class="t">Speed line<span class="num" id="v-spd"></span></div><input type="range" id="fp-spd" min="100" max="1500" step="25" value="400"><div class="hint">Lower catches more presses. Hard taps are often 800 to 1100.</div></label>
+          <label class="f"><div class="t">Early depth<span class="num" id="v-dep"></span></div><input type="range" id="fp-dep" min="0.15" max="1.5" step="0.05" value="0.30"><div class="hint">Where a fast press fires.</div></label>
+        </div>
+      </div>
+      <div class="card feature off" id="ft-rel">
+        <div class="head" style="margin:0"><div><h2>Fast Release</h2><p class="sub">A held key that shoots upward lets go at once, without waiting to rise past its press point. Works on keys in Normal mode. Rapid trigger keys already release on movement.</p></div><label class="switch"><input type="checkbox" id="fr-on"><s></s></label></div>
+        <div class="cols body">
+          <label class="f"><div class="t">Release speed line<span class="num" id="v-rel"></span></div><input type="range" id="fr-spd" min="100" max="1500" step="25" value="400"><div class="hint">How fast the key must rise to let go early.</div></label>
+        </div>
+      </div>
+      <div class="card feature off" id="ft-slip">
+        <div class="head" style="margin:0"><div><h2>Slip Guard</h2><p class="sub">When one key is pressed deep and a key next to it moves only a little and slowly, the shallow one is treated as a slip. It has to reach the guard depth before it counts. Fast presses are never blocked.</p></div><label class="switch"><input type="checkbox" id="sg-on"><s></s></label></div>
+        <div class="cols body">
+          <label class="f"><div class="t">Guard depth<span class="num" id="v-gd"></span></div><input type="range" id="sg-depth" min="0.3" max="2.5" step="0.05" value="1.00"><div class="hint">A slow neighbour must get this deep to count.</div></label>
+          <label class="f"><div class="t">How much deeper the other key is<span class="num" id="v-gm"></span></div><input type="range" id="sg-margin" min="0.5" max="3" step="0.1" value="1.5"><div class="hint">Bigger means the guard steps in less often.</div></label>
+        </div>
+      </div>
+      <div class="row"><button id="fp-send" class="pri" disabled><span class="lbl">Send to keyboard</span></button><span id="fp-sent" class="muted">The keyboard forgets these when unplugged. This page sends them again each time it connects.</span></div>
+    </div>
+  </section>
+
+  <section class="page" id="p-setup">
+    <div class="hero"><h1>One click for the game you play</h1><p>A setup gives each group of keys the job it does in that game. You can undo it straight after.</p></div>
+    <div class="card">
+      <div class="head"><div><h2>Valorant</h2><p class="sub">Quick starts and stops on movement. Ability keys that only fire when you mean it. Click a key to change its job: white is movement, amber is ability, grey is left alone.</p></div>
+        <div class="row"><button id="su-undo" class="sec" disabled><span class="lbl">Undo</span></button><button id="su-apply" class="pri" disabled><span class="lbl">Apply Valorant setup</span></button></div></div>
+      <div class="kbwrap"><div class="kb" id="kb-setup"></div></div>
+      <div class="legend"><span><i style="background:var(--accent)"></i><span id="lg-move">Movement</span></span><span><i style="background:var(--warn)"></i><span id="lg-abil">Abilities</span></span><span><i style="background:var(--s3)"></i>Everything else stays as it is</span></div>
+      <div class="cols" style="margin-top:18px">
+        <div class="stat"><div class="cap">Movement keys</div>Continuous rapid trigger, first press at 1.00 mm, re-press and release at 0.15 mm.<span class="fw"> Fast Press on, so hard taps fire at the early depth.</span></div>
+        <div class="stat"><div class="cap">Ability keys</div>Normal mode with a deep 1.80 mm press point.<span class="fw"> Fast Press off, so a hard knock cannot fire them early.</span></div>
+        <div class="stat"><div class="cap">Everything else</div>Press points unchanged.<span class="fw"> Fast Press off. Fast Release and Slip Guard off.</span></div>
+      </div>
+      <p class="muted" id="su-msg" style="margin:14px 0 0;font-size:13.5px">Want your old settings back later? Use Backups on the Device tab.<span class="fw"> The Fast Press choices reset when the keyboard is unplugged, so this page sends them again each time it connects.</span></p>
+    </div>
+  </section>
+
+  <section class="page" id="p-coach">
+    <div class="hero"><h1>How cleanly do you change direction?</h1><p>The keyboard times every press and release of A and D to the millisecond. When you swap from one to the other, this shows whether the keys overlapped, left a gap, or swapped cleanly.</p></div>
+    <div class="card">
+      <div class="head"><div><h2>Direction changes</h2><p class="sub">Works while you play, as long as this window stays visible. A second monitor is ideal.</p></div><button id="co-clear" class="sec"><span class="lbl">Clear</span></button></div>
+      <div class="row" style="gap:10px">
+        <div class="stat" style="flex:1"><div class="cap">Changes recorded</div><div class="big" id="co-n">0</div></div>
+        <div class="stat" style="flex:1"><div class="cap">Typical swap</div><div class="big" id="co-gap">-</div></div>
+        <div class="stat" style="flex:1"><div class="cap">Clean swaps (within 15 ms)</div><div class="big" id="co-clean">-</div></div>
+        <div class="stat" style="flex:1"><div class="cap">Shortest tap</div><div class="big" id="co-tap">-</div></div>
+      </div>
+      <div class="hist" id="co-hist"></div>
+      <div class="axis"><span>60 ms overlap</span><span>clean</span><span>60 ms gap</span></div>
+      <p class="muted" style="font-size:13.5px;margin:12px 0 0"><b>Overlap</b> means both keys were down for a moment, so you stood still. <b>Gap</b> means neither was down, so you drifted. Neither is wrong, but a steady habit is what you want.</p>
+    </div>
+    <div class="card"><h2>What this means for you</h2><p class="sub">Read after 15 changes each way. Strafe left and right for half a minute, or just play a round.</p><div id="co-advice" style="margin-top:14px;display:grid;gap:10px"></div></div>
+    <div class="cols">
+      <div class="card"><h2>Recent changes</h2><div class="scroll" style="margin-top:12px"><table id="co-table"><thead><tr><th>Change</th><th>Result</th><th>When</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="card"><h2>How long you hold each key</h2><div class="scroll" style="margin-top:12px"><table id="co-holds"><thead><tr><th>Key</th><th>Presses</th><th>Shortest</th><th>Middle</th><th>Longest</th></tr></thead><tbody></tbody></table></div></div>
+    </div>
+  </section>
+
+  <section class="page" id="p-learn">
+    <div class="hero"><h1>Let the keyboard learn your hands</h1><p>The keyboard writes down every touch: how deep it went, how fast, and whether it counted. Record while you play and the page works out a setting for each key.</p></div>
+    <div id="dna-on" hidden>
+      <div class="card">
+        <div class="head"><div><h2>Recording</h2><p class="sub" id="dn-goal">Press Start, then play or type as you normally would.</p></div>
+          <div class="row"><button id="dn-reset" class="sec"><span class="lbl">Forget everything</span></button><button id="dn-start" class="pri"><span class="lbl">Start recording</span></button></div></div>
+        <div class="bar"><i id="dn-bar"></i></div>
+        <div class="row" style="margin-top:16px;gap:10px">
+          <div class="stat" style="flex:1"><div class="cap">Touches recorded</div><div class="big" id="dn-n">0</div></div>
+          <div class="stat" style="flex:1"><div class="cap">Counted as presses</div><div class="big" id="dn-press">0</div></div>
+          <div class="stat" style="flex:1"><div class="cap">Did not count</div><div class="big" id="dn-light">0</div></div>
+          <div class="stat" style="flex:1"><div class="cap">Keys with a setting ready</div><div class="big" id="dn-keys">0</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="head"><div><h2>What it learned</h2><p class="sub">A key gets its own Fast Press setting after 25 recorded presses. The number on a key is its speed line in mm/s.</p></div>
+          <div class="row"><button id="dn-clear" class="sec" disabled><span class="lbl">Remove from keyboard</span></button><button id="dn-apply" class="pri" disabled><span class="lbl">Apply to keyboard</span></button></div></div>
+        <div class="kbwrap"><div class="kb" id="kb-dna"></div></div>
+        <div class="legend"><span><i style="background:var(--accent)"></i>Setting ready</span><span><i style="background:var(--warn)"></i>Something to look at</span><span><i style="background:var(--s3)"></i>Not enough presses yet</span></div>
+        <p class="muted" id="dn-msg" style="margin:14px 0 0;font-size:13.5px">Apply gives each ready key its own speed line and early depth. The keyboard forgets them when unplugged, so this page sends them again each time it connects. Press points are not changed here. Use the Performance tab for those.</p>
+      </div>
+      <div class="card"><h2>Key by key</h2><p class="sub">Press speed is the fastest the key moved in its first millimetre. Did not count means the key moved but never fired.</p>
+        <div class="scroll" style="margin-top:12px"><table id="dn-table"><thead><tr><th>Key</th><th>Presses</th><th>Did not count</th><th>Press speed</th><th>Release speed</th><th>Depth</th><th>Speed line</th><th>Early depth</th><th>Notes</th></tr></thead><tbody></tbody></table></div></div>
+    </div>
+    <div id="learn-old">
+    <div class="card">
+      <div class="head"><div><h2>Recording</h2><p class="sub" id="ln-goal">0 of 40 presses needed for a suggestion.</p></div>
+        <div class="row"><button id="ln-start" class="pri" disabled><span class="lbl">Start recording</span></button><button id="ln-reset" class="sec"><span class="lbl">Reset</span></button></div></div>
+      <div class="bar"><i id="ln-bar"></i></div>
+      <div class="row" style="margin-top:16px;gap:10px">
+        <div class="stat" style="flex:1"><div class="cap">Presses recorded</div><div class="big" id="ln-n">0</div></div>
+        <div class="stat" style="flex:1"><div class="cap">Typical fast press</div><div class="big" id="ln-fast">-</div></div>
+        <div class="stat" style="flex:1"><div class="cap">Typical slow press</div><div class="big" id="ln-slow">-</div></div>
+        <div class="stat" style="flex:1"><div class="cap">Light touches</div><div class="big" id="ln-brush">-</div></div>
+      </div>
+      <div class="hist" id="ln-hist"></div>
+      <div class="axis"><span>15 mm/s</span><span>press speed</span><span>2000 mm/s</span></div>
+    </div>
+    <div class="card">
+      <div class="head" style="margin:0"><div><h2>Suggestion</h2><p id="ln-sug" class="sub">Record at least 40 full presses to get a suggestion.</p></div><button id="ln-apply" class="pri" disabled><span class="lbl">Use this speed line</span></button></div>
+    </div>
+    <div class="card"><h2>Per key</h2><div class="scroll" style="margin-top:12px"><table id="ln-keys"><thead><tr><th>Key</th><th>Presses</th><th>Slowest</th><th>Middle</th><th>Fastest</th><th>Light touches</th></tr></thead><tbody></tbody></table></div></div>
+    </div>
+  </section>
+
+  <section class="page" id="p-health">
+    <div class="hero"><h1>Check every switch</h1><p>Two short steps find keys that are noisy, sitting off zero, or not reaching full depth, before they cost you a press.</p></div>
+    <div class="card">
+      <div class="steps">
+        <div class="step" id="hs-1"><b>Step 1</b>Hands off for 4 seconds</div>
+        <div class="step" id="hs-2"><b>Step 2</b>Press every key to the bottom once (skip Win and Fn)</div>
+        <div class="step" id="hs-3"><b>Result</b><span id="hs-sum">Not run yet</span></div>
+      </div>
+      <div class="bar" style="margin-bottom:16px"><i id="h-bar"></i></div>
+      <div class="kbwrap"><div class="kb" id="kb-health"></div></div>
+      <div class="row" style="margin-top:18px"><button id="h-start" class="pri" disabled><span class="lbl">Start health check</span></button><button id="h-finish" class="sec" disabled><span class="lbl">Finish now</span></button><span id="h-msg" class="muted"></span></div>
+    </div>
+    <div class="card"><h2>Keys worth a look</h2><p class="sub">Steady and full-depth keys are left out.</p>
+      <div class="scroll" style="margin-top:12px"><table id="h-table"><thead><tr><th>Key</th><th>Finding</th><th>Sensor noise</th><th>Rest reading</th><th>Deepest press</th></tr></thead><tbody></tbody></table></div></div>
+  </section>
+
+  <section class="page" id="p-device">
+    <div class="hero"><h1>About this keyboard</h1><p>What the page knows about the board it is talking to.</p></div>
+    <div class="card"><table><tbody id="dev-info"></tbody></table></div>
+    <div class="card">
+      <div class="head"><div><h2>Backups</h2><p class="sub">This page saves your key settings the first time it sees a keyboard, before it changes anything. A backup holds each key's mode, press point, rapid trigger and dead zones. It does not hold lighting, remapped keys, macros or calibration.</p></div></div>
+      <div class="row"><select id="bk-list" title="Choose a backup"></select><button id="bk-restore" class="pri" disabled><span class="lbl">Restore</span></button><button id="bk-save" class="sec" disabled><span class="lbl">Download a copy</span></button><button id="bk-load" class="sec" disabled><span class="lbl">Restore from a file</span></button><input type="file" id="bk-file" accept=".json" hidden></div>
+      <p class="muted" id="bk-msg" style="margin:12px 0 0;font-size:13.5px">Connect a keyboard to see its backups.</p>
+    </div>
+    <div class="card">
+      <div class="head" style="margin:0"><div><h2>Something wrong?</h2><p class="sub">Copy a report and paste it to the person who sent you this page. It holds your browser version, the firmware version, key settings and error messages. It leaves out the serial number and anything you typed. Nothing is sent by itself.</p></div><button id="rp-copy" class="pri"><span class="lbl">Copy report</span></button></div>
+      <textarea id="rp-text" readonly hidden></textarea>
+    </div>
+    <div class="cols">
+      <div class="card"><h2>Layout check</h2><p class="sub">Press a key. This shows which position the keyboard reported, newest first.</p><pre id="slotlog" style="margin-top:12px">No keys pressed yet</pre></div>
+      <div class="card"><h2>Messages</h2><p class="sub">Anything that went wrong while talking to the keyboard.</p><pre id="raw" style="margin-top:12px">Nothing to report</pre></div>
+    </div>
+    <p class="muted" style="font-size:13.5px">Lighting, key remapping, macros and firmware updates are not in this page yet. Use the maker's page for those.</p>
+  </section>
+</main>
+<div id="toasts"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const VERSION = '2026-12-15', VID = 0x1CA6, PID = 0x300D, BOARD = '0030000d', TESTED_FW = '0.0.9.0', USAGE_PAGE = 0xFFB0, ROWS = 6, COLS = 21, SCANS_PER_MS = 6.2;
+const T_ADC = 0, T_TRAVEL = 1, T_SPEED = 4, T_CLOCK = 5, T_EARLY = 6, T_SET = 7, T_MASK = 8, T_LOG = 9, T_KEYP = 10, T_TLOG = 11, T_PEEK = 12;
+const LAYOUT = [
+  [['Esc',1,1,0],['1',1,1,1],['2',1,1,2],['3',1,1,3],['4',1,1,4],['5',1,1,5],['6',1,1,6],['7',1,1,7],['8',1,1,8],['9',1,1,9],['0',1,1,10],['-',1,1,11],['=',1,1,12],['Bksp',2,1,13]],
+  [['Tab',1.5,2,0],['Q',1,2,1],['W',1,2,2],['E',1,2,3],['R',1,2,4],['T',1,2,5],['Y',1,2,6],['U',1,2,7],['I',1,2,8],['O',1,2,9],['P',1,2,10],['[',1,2,11],[']',1,2,12],['\\',1.5,2,13]],
+  [['Caps',1.75,3,0],['A',1,3,1],['S',1,3,2],['D',1,3,3],['F',1,3,4],['G',1,3,5],['H',1,3,6],['J',1,3,7],['K',1,3,8],['L',1,3,9],[';',1,3,10],["'",1,3,11],['Enter',2.25,3,13]],
+  [['Shift',2,4,0],['Z',1,4,2],['X',1,4,3],['C',1,4,4],['V',1,4,5],['B',1,4,6],['N',1,4,7],['M',1,4,8],[',',1,4,9],['.',1,4,10],['/',1,4,11],['RShift',1,4,12],['Up',1,4,13],['Del',1,4,14]],
+  [['Ctrl',1.25,5,0],['Win',1.25,5,1],['Alt',1.25,5,2],['Space',6.25,5,6],['RAlt',1,5,10],['Fn',1,5,11],['Left',1,5,12],['Down',1,5,13],['Right',1,5,14]]
+];
+const KEYS = LAYOUT.flat().map(k => ({ label:k[0], w:k[1], row:k[2], col:k[3], slot:k[2]*COLS+k[3] }));
+const bySlot = {}; KEYS.forEach(k => bySlot[k.slot] = k);
+const slotName = s => bySlot[s] ? bySlot[s].label : 'row ' + Math.floor(s/COLS) + ' col ' + (s%COLS);
+const mm = v => (v/1000).toFixed(2);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+let dev = null, pending = null, custom = false, ticksPerSec = 1000, firstPass = true, running = false, gen = 0, learnFw = false, info = null, canWrite = false, readFails = 0, busy = false;
+const queue = [];
+const live = new Uint16Array(ROWS*COLS), deepest = new Uint16Array(ROWS*COLS), pressPeak = new Uint16Array(ROWS*COLS), early = new Uint16Array(ROWS*COLS);
+const params = {}, selected = new Set(), downs = {}, totals = {};
+const learn = { on:false, presses:[] };
+const health = { phase:0, adc:{}, rest:{}, deep:{}, t0:0 };
+const HSKIP = ['Win', 'Fn'], HKEYS = () => KEYS.filter(k => !HSKIP.includes(k.label));   // keys that cannot be safely pressed in a browser test
+let rateLast = null, scanRate = 0, counters = null, nEarly = 0;
+
+// ---------- small UI helpers ----------
+function setNum(el, text) { el = typeof el === 'string' ? $(el) : el; if (el.dataset.v === String(text)) return; el.dataset.v = text; el.innerHTML = `<span class="pop">${text}</span>`; }
+function toast(text, bad) { const t = document.createElement('div'); t.className = 'toast' + (bad ? ' err' : '');
+  t.innerHTML = `<svg class="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12"/><path d="${bad ? 'M12 6.5v7M12 17.2v.3' : 'M7 12.5l3.4 3.4L17 9'}"/></svg><span></span>`; t.lastChild.textContent = text;
+  $('toasts').appendChild(t); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 280); }, bad ? 5200 : 3000); }
+function swapLabel(btn, text) { const l = btn.querySelector('.lbl'); if (!l || l.textContent === text) return; btn.classList.add('swap'); setTimeout(() => { l.textContent = text; btn.classList.remove('swap'); }, 160); }
+function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
+function fillRange(r) { r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min) * 100) + '%'); }
+function status(text, cls) { $('status').textContent = text; $('status').className = 'chip ' + (cls || ''); }
+const note = t => { $('raw').textContent = (new Date().toLocaleTimeString() + '  ' + t + '\n' + $('raw').textContent.replace('Nothing to report', '')).slice(0, 4000); };
+
+function drawKb(el, pick) { el.innerHTML = '';
+  LAYOUT.forEach(r => { const row = document.createElement('div'); row.className = 'kr';
+    r.forEach(k => { const d = document.createElement('div'); d.className = 'k' + (pick ? ' pick' : ''); d.style.width = `calc(var(--u) * ${k[1]} + ${(k[1]-1)*5}px)`;
+      d.dataset.slot = k[2]*COLS+k[3]; if (pick) { d.tabIndex = 0; d.setAttribute('role', 'button'); } d.innerHTML = `<i></i><b>${k[0]}</b><small></small>`; row.appendChild(d); });
+    el.appendChild(row); }); }
+drawKb($('kb-live'), false); drawKb($('kb-perf'), true); drawKb($('kb-health'), false); drawKb($('kb-setup'), true); drawKb($('kb-dna'), false);
+const cell = (id, slot) => $(id).querySelector(`[data-slot="${slot}"]`);
+
+// ---------- talking to the keyboard ----------
+const u16 = (b, o) => b[o] | (b[o+1] << 8);
+const u32 = (b, o) => (b[o] | (b[o+1] << 8) | (b[o+2] << 16) | (b[o+3] << 24)) >>> 0;
+function send(bytes, match, ms) { return new Promise((resolve, reject) => {
+  if (!dev) { reject(new Error('keyboard was unplugged')); return; }
+  const out = new Uint8Array(64); out.set(bytes);
+  const end = () => { clearTimeout(timer); if (pending === mine) pending = null; };
+  const mine = d => { if (!match(d)) return; end(); resolve(d); };
+  const timer = setTimeout(() => { end(); reject(new Error('no reply')); }, ms || 400);
+  pending = mine; dev.sendReport(0, out).catch(e => { end(); reject(e); }); }); }
+const rowReq = (type, row, extra) => send([4, 3, type, row].concat(extra || []), d => d[0] === 4 && d[1] === 3 && d[2] === type && (type === T_CLOCK || type >= T_SET || d[3] === row));
+const keyRead = (row, col) => send([4, 1, row, col], d => d[0] === 4 && d[1] === 1 && d[2] === row && d[3] === col);
+const keyWrite = (row, col, body) => send([4, 2, row, col].concat(Array.from(body)), d => d[0] === 4 && d[1] === 2 && d[2] === row && d[3] === col, 800);
+const rowVals = d => { const v = []; for (let c = 0; c < COLS; c++) v.push(u16(d, 4 + c*2)); return v; };
+const later = fn => new Promise((res, rej) => dev ? queue.push(() => fn().then(res, rej)) : rej(new Error('keyboard was unplugged')));
+
+function parseKey(d) { return { raw:d.slice(4, 60), mode:d[4], act:u16(d,5), rtf:u16(d,9), rtp:u16(d,11), rtr:u16(d,13), dzt:u16(d,15), dzb:u16(d,17) }; }
+async function readKey(k) { const d = await keyRead(k.row, k.col); const p = params[k.slot] = parseKey(d); const c = cell('kb-perf', k.slot); if (c) { c.classList.remove('skel'); c.lastChild.textContent = mm(p.mode ? p.rtf : p.act); } }
+async function writeKey(k, f) { if (!canWrite) throw new Error('changes are locked for this keyboard'); const p = params[k.slot]; if (!p) throw new Error('settings not read');
+  const b = p.raw.slice(), put = (o, v) => { b[o-4] = v & 255; b[o-3] = v >> 8; };
+  b[0] = f.mode; put(5, f.act); put(7, f.act); put(9, f.rtf); put(11, f.rtp); put(13, f.rtr); put(15, f.dzt); put(17, f.dzb);
+  await keyWrite(k.row, k.col, b); await readKey(k); }
+
+function logPress(slot, speed, depth) {
+  const name = slotName(slot), n = downs[name] || 0; downs[name] = 0;
+  if (early[slot]) { nEarly++; setNum('n-early', nEarly); }
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${name}</td><td class="fw">${speed ? speed + ' mm/s' : '-'}</td><td>${mm(depth)} mm</td><td class="fw">${early[slot] ? '<span class="tag g">' + mm(early[slot]) + ' mm</span>' : '-'}</td><td>${/^[A-Z]$/.test(name) ? n : '-'}</td><td>${new Date().toLocaleTimeString()}</td>`;
+  early[slot] = 0;
+  const body = $('log').tBodies[0]; body.prepend(tr); while (body.rows.length > 40) body.deleteRow(-1);
+  if (learn.on && speed) { learn.presses.push([slot, speed, depth]); renderLearn(); }
+}
+const label = () => (dev ? dev.productName : '') + (custom ? (learnFw ? ' · Fast Press firmware with touch log' : ' · Fast Press firmware') : ' · standard firmware');
+
+async function loop(g) {
+  running = true;
+  while (dev && dev.opened && g === gen) {
+    try {
+      while (queue.length) await queue.shift()();
+      for (let r = 1; r < ROWS; r++) {
+        const t = rowVals(await rowReq(T_TRAVEL, r));
+        let sp = null, ea = null, adc = null;
+        if (custom) { sp = rowVals(await rowReq(T_SPEED, r)); ea = rowVals(await rowReq(T_EARLY, r)); }
+        if (health.phase === 1) adc = rowVals(await rowReq(T_ADC, r));
+        for (let c = 0; c < COLS; c++) {
+          const i = r*COLS + c, v = t[c];
+          if (v !== live[i]) { const el = cell('kb-live', i); if (el) { el.firstChild.style.height = Math.min(100, v/34) + '%'; el.lastChild.textContent = v ? mm(v) : ''; el.style.transform = v ? `translateY(${Math.min(3, v/1100)}px)` : ''; el.classList.toggle('down', v > 0); } }
+          if (v && !live[i]) $('slotlog').textContent = ((bySlot[i] ? bySlot[i].label + ' is drawn at' : 'NOT DRAWN:') + ' row ' + r + ' col ' + c + '\n' + $('slotlog').textContent.replace('No keys pressed yet', '')).slice(0, 2500);
+          live[i] = v; if (v > deepest[i]) deepest[i] = v;
+          if (bySlot[i]) {
+            if (health.phase === 1) { (health.adc[i] = health.adc[i] || []).push(adc[c]); if (v > (health.rest[i] || 0)) health.rest[i] = v; }
+            if (health.phase === 2 && v > (health.deep[i] || 0)) { health.deep[i] = v; if (v > 2500) { const hc = cell('kb-health', i); if (hc && !hc.classList.contains('h-good')) hc.classList.add('h-good'); } }
+          }
+          if (!firstPass && sp && sp[c]) { const s = Math.round(sp[c] / 1000 * ticksPerSec); if (s > pressPeak[i]) pressPeak[i] = s; }
+          if (!firstPass && ea && ea[c]) early[i] = ea[c] * 16;
+          if (v === 0 && deepest[i]) { logPress(i, pressPeak[i], deepest[i]); pressPeak[i] = 0; deepest[i] = 0; }
+        }
+      }
+      firstPass = false;
+      if (custom) {
+        const c = await rowReq(T_CLOCK, 0), tick = u32(c, 4), count = u32(c, 8), rel = u32(c, 12), slip = u32(c, 16);
+        if (counters) { if (rel !== counters[0]) { relEvents += (rel - counters[0]) >>> 0; setNum('n-rel', relEvents); } if (slip !== counters[1]) { slipEvents++; setNum('n-slip', slipEvents); } }
+        counters = [rel, slip];
+        if (rateLast && ((tick - rateLast[0]) >>> 0) >= 500) {
+          const held = live.reduce((n, v) => n + (v > 100 ? 1 : 0), 0), per = ((count - rateLast[1]) >>> 0) / ((tick - rateLast[0]) >>> 0);
+          if (held) { scanRate = Math.max(scanRate, per / held); renderDevice(); }
+          rateLast = [tick, count];
+        } else if (!rateLast) rateLast = [tick, count];
+      }
+      if (custom) await drainLog();
+      if (learnFw) await drainTouches();
+      healthTick();
+      if ($('status').classList.contains('bad')) status(label(), 'ok');
+    } catch (e) { if (dev && g === gen) status('Waiting for keyboard', 'bad'); await sleep(400); }
+  }
+  running = false;
+}
+let slipEvents = 0, relEvents = 0;
+
+// A setting is only trusted if it could really be one. Anything else means this firmware stores settings in a different way.
+const FIELDS = ['mode', 'act', 'rtf', 'rtp', 'rtr', 'dzt', 'dzb'];
+const sane = f => !!f && FIELDS.every(n => Number.isInteger(f[n]) && f[n] >= 0 && f[n] <= 4000) && f.mode <= 2;
+const sameKey = (a, b) => FIELDS.every(n => a[n] === b[n]);
+async function readInfo() { const d = await send([1, 2], d => d[0] === 1 && d[1] === 2, 1000);
+  return { board:Array.from(d.slice(4, 8)).map(x => x.toString(16).padStart(2, '0')).join(''), fw:Array.from(d.slice(8, 12)).join('.'), mode:d[16], serial:Array.from(d.slice(17, 29)).join('-') }; }
+
+function setMode() {                                            // what is shown and what is clickable, in one place
+  const on = !!dev;
+  document.body.classList.toggle('std', !custom);
+  if (!custom && document.querySelector('#nav button.on.fw')) document.querySelector('#nav button[data-p=live]').click();
+  $('fast-on').hidden = !custom; $('fast-off').hidden = custom || !on; $('fp-send').disabled = !custom; $('ln-start').disabled = !custom; $('h-start').disabled = !on;
+  $('su-apply').disabled = !canWrite || busy; $('su-undo').disabled = !canWrite || busy || !undo; $('dna-on').hidden = !learnFw; $('learn-old').hidden = learnFw;
+  showSel(); renderBackups(); renderBanner(); renderDevice(); movePill();
+}
+function renderBanner() {
+  const el = $('banner'); let h = '';
+  if (!navigator.hid) h = '<h2>Open this page in Chrome or Edge on a computer</h2><p class="sub">This browser cannot talk to a keyboard. Safari, Firefox and phones will not work.</p>';
+  else if (!dev) h = '<h2>Before you start</h2><ul><li>This page is for the <b>Everglide AE64 Max</b> only.</li><li>Close the keyboard maker\'s settings page if it is open.</li><li>Click Connect keyboard, then pick your keyboard in the box that opens.</li><li>It does not change or install any firmware. It saves a backup of your key settings first.</li></ul>';
+  else if (info && !canWrite && info.fw !== TESTED_FW) h = '<h2>View only on this firmware</h2><p class="sub" id="bn-fw"></p>';
+  else if (info && !canWrite) h = '<h2>View only for now</h2><p class="sub">Some key settings could not be read properly, so changes are locked. Unplug the keyboard, plug it back in and reload this page. If it happens again, use Copy report on the Device tab.</p>';
+  el.innerHTML = h; el.hidden = !h;
+  if ($('bn-fw')) $('bn-fw').textContent = `Your keyboard runs version ${info.fw}. This page has only been tested on ${TESTED_FW}, so changes are locked. You can still use Live and Health. Let the person who sent you this page know your version.`;
+}
+function detach() { dev = null; info = null; custom = learnFw = canWrite = false; gen++; undo = null; health.phase = 0; $('h-finish').disabled = true;
+  while (queue.length) queue.shift()();                         // with no keyboard these fail at once, so waiting buttons recover
+  KEYS.forEach(k => delete params[k.slot]); live.fill(0); deepest.fill(0); setMode(); }
+
+let attachLine = Promise.resolve();                             // one connection at a time
+const attach = d => { const p = attachLine.catch(() => {}).then(() => attachNow(d)); attachLine = p; return p; };
+async function attachNow(d) {
+  const old = dev; if (old) detach(); while (running) await sleep(60);
+  if (old && old !== d && old.opened) { try { await old.close(); } catch (e) {} }
+  dev = d; const still = () => { if (dev !== d) throw new Error('keyboard was unplugged'); };
+  try {
+    if (!dev.opened) await dev.open();
+    dev.oninputreport = e => { const b = new Uint8Array(e.data.buffer); if (pending) pending(b); };
+    status('Connecting', 'busy');
+    const g = ++gen;
+    firstPass = true; rateLast = null; scanRate = 0; counters = null; logIdx = null; touchIdx = null; readFails = 0;
+    document.querySelectorAll('#kb-perf .k').forEach(c => c.classList.add('skel'));
+    try { info = await readInfo(); } catch (e) { still(); throw new Error('the keyboard did not answer. Close the maker\'s settings page, unplug the keyboard, plug it back in and try again'); }
+    still();
+    if (info.board !== BOARD) throw new Error('this is not an AE64 Max');
+    if (info.mode !== 0) throw new Error('the keyboard is in update mode. Unplug it and plug it back in');
+    try { const a = await rowReq(T_CLOCK, 0), t0 = performance.now(); await sleep(600);
+      const b = await rowReq(T_CLOCK, 0); ticksPerSec = ((u32(b,4) - u32(a,4)) >>> 0) / ((performance.now() - t0) / 1000); custom = ticksPerSec > 0; } catch (e) { custom = false; }
+    still();
+    if (custom) { try { const x = await rowReq(T_PEEK, 0, [0x00, 0xF7, 0x00, 0x20]); learnFw = u16(x, 12) === 0x5350; } catch (e) {} }   // the newer firmware answers a memory read; the marker sits at 0x2000F704
+    let resent = false;
+    if (custom && (savedFast || (learnFw && Object.keys(dna.applied).length))) { try { await pushSet(); await pushMask(); resent = true; } catch (e) { note('could not re-send saved settings: ' + e.message); } }
+    for (const k of KEYS) { still(); try { await readKey(k); if (!sane(params[k.slot])) throw new Error('odd values'); } catch (e) { readFails++; note(k.label + ' settings: ' + e.message); } }
+    still(); document.querySelectorAll('#kb-perf .k').forEach(c => c.classList.remove('skel'));
+    canWrite = info.fw === TESTED_FW && !readFails;
+    if (canWrite) saveBackup();
+    status(label(), 'ok'); swapLabel($('connect'), 'Add keyboard'); setMode(); toast('Connected to ' + dev.productName); if (resent) toast('Your saved Fast Press settings were sent to it again'); renderDna();
+    loop(g);
+  } catch (e) { note('connect: ' + e.message); if (dev === d) { detach(); try { await d.close(); } catch (x) {} } status('Not connected', 'bad'); throw e; }
+}
+const ours = d => d.vendorId === VID && d.productId === PID && d.collections.some(c => c.usagePage === USAGE_PAGE);
+const attachSay = d => attach(d).catch(e => toast('Could not connect: ' + e.message, true));
+async function listDevices(pick) {
+  const list = (await navigator.hid.getDevices()).filter(ours), sel = $('devs');
+  sel.innerHTML = ''; list.forEach((d, i) => { const o = document.createElement('option'); o.value = i; o.textContent = d.productName + ' #' + (i+1); sel.appendChild(o); });
+  sel.hidden = list.length < 2; sel.onchange = () => attachSay(list[+sel.value]);
+  if (list.length) { const i = pick && list.indexOf(pick) >= 0 ? list.indexOf(pick) : 0; sel.value = i; await attachSay(list[i]); }
+}
+$('connect').onclick = async () => {
+  if (!navigator.hid) { toast('This page needs Chrome or Edge on a computer', true); shake($('connect')); return; }
+  try { const got = (await navigator.hid.requestDevice({ filters:[{ vendorId:VID, productId:PID, usagePage:USAGE_PAGE }] })).find(ours);
+    if (got) await listDevices(got); else if (!dev) toast('No keyboard picked. Only an AE64 Max shows up in that box.', true); }
+  catch (e) { note('connect: ' + e.message); toast('Could not connect: ' + e.message, true); shake($('connect')); }
+};
+if (navigator.hid) {
+  navigator.hid.addEventListener('disconnect', e => { if (e.device === dev) { detach(); status('Unplugged', 'bad'); } });
+  navigator.hid.addEventListener('connect', e => { if (ours(e.device) && !dev) listDevices(e.device).catch(x => note(x.message)); });
+}
+addEventListener('error', e => note('page error: ' + e.message + ' line ' + e.lineno));
+addEventListener('unhandledrejection', e => note('page error: ' + (e.reason && e.reason.message || e.reason)));
+
+// ---------- tabs ----------
+function movePill() { const b = document.querySelector('#nav button.on'); $('navpill').style.left = b.offsetLeft + 'px'; $('navpill').style.width = b.offsetWidth + 'px'; }
+$('nav').onclick = e => { const p = e.target.dataset.p; if (!p) return;
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b === e.target));
+  document.querySelectorAll('.page').forEach(s => s.classList.toggle('on', s.id === 'p-' + p)); movePill(); };
+addEventListener('resize', movePill); movePill();
+
+// ---------- live ----------
+addEventListener('keydown', e => { if (e.repeat || ['INPUT','SELECT','BUTTON'].includes(e.target.tagName)) return; const m = /^Key([A-Z])$/.exec(e.code); if (!m) return;
+  downs[m[1]] = (downs[m[1]] || 0) + 1; totals[m[1]] = (totals[m[1]] || 0) + 1; e.preventDefault();
+  $('counts').classList.remove('muted'); $('counts').innerHTML = Object.keys(totals).sort().map(k => `${k} <span class="${k === m[1] ? 'pop good' : ''}">${totals[k]}</span>`).join('&ensp;&ensp;'); });
+$('clear').onclick = () => { for (const k in totals) delete totals[k]; $('counts').textContent = 'Press a letter key'; $('counts').classList.add('muted'); $('log').tBodies[0].innerHTML = ''; nEarly = 0; slipEvents = 0; relEvents = 0; ['n-early','n-rel','n-slip'].forEach(i => { $(i).dataset.v = ''; setNum(i, 0); }); };
+['n-early','n-rel','n-slip'].forEach(i => $(i).dataset.v = '0');
+
+// ---------- performance ----------
+const F = { act:'f-act', rtf:'f-rtf', rtp:'f-rtp', rtr:'f-rtr', dzt:'f-dzt', dzb:'f-dzb' }, V = { act:'v-act', rtf:'v-rtf', rtp:'v-rtp', rtr:'v-rtr', dzt:'v-dzt', dzb:'v-dzb' };
+let modeSel = 0;
+function showVals() { for (const k in F) { $(V[k]).textContent = (+$(F[k]).value).toFixed(2) + ' mm'; fillRange($(F[k])); }
+  document.querySelectorAll('label.rt').forEach(l => { l.style.opacity = modeSel ? 1 : .35; });
+  document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', +b.dataset.m === modeSel)); }
+function showSel() { document.querySelectorAll('#kb-perf .k').forEach(c => c.classList.toggle('sel', selected.has(+c.dataset.slot)));
+  $('selcount').textContent = selected.size + (selected.size === 1 ? ' key' : ' keys'); $('apply').disabled = !selected.size || !canWrite || busy;
+  const first = [...selected].map(s => params[s]).find(Boolean); if (!first) { showVals(); return; }
+  modeSel = first.mode; for (const k in F) $(F[k]).value = first[k] / 1000; showVals(); }
+const toggleKey = c => { if (!c) return; const s = +c.dataset.slot; selected.has(s) ? selected.delete(s) : selected.add(s); showSel(); };
+$('kb-perf').onclick = e => toggleKey(e.target.closest('.k'));
+$('kb-perf').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleKey(e.target.closest('.k')); } };
+$('sel-all').onclick = () => { KEYS.forEach(k => selected.add(k.slot)); showSel(); };
+$('sel-none').onclick = () => { selected.clear(); showSel(); };
+$('sel-wasd').onclick = () => { selected.clear(); KEYS.filter(k => ['W','A','S','D'].includes(k.label)).forEach(k => selected.add(k.slot)); showSel(); };
+$('mode').onclick = e => { if (e.target.dataset.m === undefined) return; modeSel = +e.target.dataset.m; showVals(); };
+Object.values(F).forEach(id => $(id).oninput = showVals);
+$('apply').onclick = async () => {
+  if (busy) return; busy = true;
+  const f = { mode:modeSel }; for (const k in F) f[k] = Math.round(+$(F[k]).value * 1000);
+  $('apply').disabled = true; swapLabel($('apply'), 'Writing'); let ok = 0, bad = 0;
+  for (const s of selected) { const k = bySlot[s]; try { await later(() => writeKey(k, f)); const p = params[s]; sameKey(p, f) ? ok++ : bad++; } catch (e) { bad++; note('write failed for ' + k.label + ': ' + e.message); } }
+  busy = false; setMode();
+  if (bad) { swapLabel($('apply'), 'Apply to selected keys'); shake($('apply')); toast(`${bad} of ${ok + bad} keys did not take the change`, true); $('applied').textContent = ''; }
+  else { swapLabel($('apply'), 'Applied'); toast(`${ok} ${ok === 1 ? 'key' : 'keys'} updated and read back`); setTimeout(() => swapLabel($('apply'), 'Apply to selected keys'), 1800); }
+};
+showVals();
+
+// ---------- fast press, fast release, slip guard ----------
+function showFast() {
+  $('v-spd').textContent = $('fp-spd').value + ' mm/s'; $('v-dep').textContent = (+$('fp-dep').value).toFixed(2) + ' mm'; $('v-rel').textContent = $('fr-spd').value + ' mm/s';
+  $('v-gd').textContent = (+$('sg-depth').value).toFixed(2) + ' mm'; $('v-gm').textContent = (+$('sg-margin').value).toFixed(1) + ' mm';
+  ['fp-spd','fp-dep','fr-spd','sg-depth','sg-margin'].forEach(i => fillRange($(i)));
+  $('ft-press').classList.toggle('off', !$('fp-on').checked); $('ft-rel').classList.toggle('off', !$('fr-on').checked); $('ft-slip').classList.toggle('off', !$('sg-on').checked);
+}
+['fp-spd','fp-dep','fr-spd','sg-depth','sg-margin','fp-on','fr-on','sg-on'].forEach(i => $(i).oninput = showFast); showFast();
+const perScan = v => Math.max(1, Math.round(v / SCANS_PER_MS));
+const fastState = () => ({ fpOn:$('fp-on').checked, spd:+$('fp-spd').value, dep:+$('fp-dep').value, frOn:$('fr-on').checked, rel:+$('fr-spd').value, sgOn:$('sg-on').checked, gd:+$('sg-depth').value, gm:+$('sg-margin').value });
+let savedFast = null; try { savedFast = JSON.parse(localStorage.getItem('kl-fast') || 'null'); } catch (e) {}
+if (savedFast) { $('fp-on').checked = savedFast.fpOn; $('fp-spd').value = savedFast.spd; $('fp-dep').value = savedFast.dep; $('fr-on').checked = savedFast.frOn; $('fr-spd').value = savedFast.rel; $('sg-on').checked = savedFast.sgOn; $('sg-depth').value = savedFast.gd; $('sg-margin').value = savedFast.gm; showFast(); }
+let fpOff = new Set((savedFast && savedFast.off) || []), undo = null;
+function saveFast() { savedFast = Object.assign(fastState(), { off:[...fpOff] }); try { localStorage.setItem('kl-fast', JSON.stringify(savedFast)); } catch (e) {} }
+// These three talk to the keyboard directly. From a button, wrap them in later() so they wait their turn.
+async function pushSet() {
+  const s = fastState(), w = [ s.fpOn ? perScan(s.spd) : 0xFFFF, Math.round(s.dep * 1000), s.frOn ? perScan(s.rel) : 0xFFFF, s.sgOn ? Math.round(s.gd * 1000) : 0, Math.round(s.gm * 1000) ];
+  await rowReq(T_SET, 0, w.flatMap(v => [v & 255, v >> 8]));
+  if (learnFw) await pushKeyp();              // on the newer firmware the line above resets every key to the shared values
+}
+async function pushMask() { const allOff = !$('fp-on').checked;
+  for (let r = 1; r < ROWS; r++) { let m = 0; for (let c = 0; c < COLS; c++) if (allOff || fpOff.has(r*COLS + c)) m |= 1 << c; await rowReq(T_MASK, r, [m & 255, (m >> 8) & 255, (m >> 16) & 255, 0]); } }
+async function pushKeyp() { const s = fastState(), gl = Math.min(255, perScan(s.spd)), ge = Math.min(255, Math.round(s.dep * 1000 / 8));
+  for (let r = 1; r < ROWS; r++) { const b = []; for (let c = 0; c < COLS; c++) { const a = dna.applied[r*COLS + c]; b.push(a ? a[0] : gl, a ? a[1] : ge); } await rowReq(T_KEYP, r, b); } }
+const sendFast = () => later(async () => { await pushSet(); await pushMask(); }).then(saveFast);
+const sendMask = () => later(pushMask).then(saveFast);
+$('fp-send').onclick = () => { swapLabel($('fp-send'), 'Sending');
+  sendFast().then(() => { swapLabel($('fp-send'), 'Sent'); toast('Keyboard updated'); setTimeout(() => swapLabel($('fp-send'), 'Send to keyboard'), 1800); })
+            .catch(e => { swapLabel($('fp-send'), 'Send to keyboard'); shake($('fp-send')); toast('Not sent: ' + e.message, true); }); };
+
+// ---------- press log, setups and coach ----------
+let logIdx = null;
+const SLOT = l => KEYS.find(k => k.label === l).slot, A_SLOT = SLOT('A'), D_SLOT = SLOT('D');
+const co = { downAt:{}, relAt:{}, pressAt:{}, holds:{}, switches:[] };
+async function drainLog() {
+  for (let pass = 0; pass < 8; pass++) {
+    const d = await rowReq(T_LOG, 0, [(logIdx || 0) & 255, ((logIdx || 0) >> 8) & 255]), w = u32(d, 4);
+    if (logIdx === null) { logIdx = w; return; }
+    let avail = (w - logIdx) >>> 0; if (avail > 512) { logIdx = (w - 512) >>> 0; continue; }
+    const n = Math.min(avail, 12); for (let i = 0; i < n; i++) { const e = u32(d, 8 + i*4); coachEvent((e >>> 24) & 0x7f, e >>> 31, e & 0xFFFFFF); }
+    logIdx = (logIdx + n) >>> 0; if (avail <= 12) break;
+  }
+}
+const dt = (a, b) => ((a - b) << 8) >> 8;                     // difference of two 24 bit times, signed
+function coachEvent(slot, pressed, t) {
+  const other = slot === A_SLOT ? D_SLOT : slot === D_SLOT ? A_SLOT : -1;
+  if (pressed) { co.downAt[slot] = t; co.pressAt[slot] = t;
+    if (other >= 0 && co.downAt[other] === undefined && co.relAt[other] !== undefined) { const gap = dt(t, co.relAt[other]); if (gap >= 0 && gap <= 250) addSwitch(other, slot, gap); co.relAt[other] = undefined; }
+  } else { if (co.downAt[slot] !== undefined) { const hold = dt(t, co.downAt[slot]); if (hold >= 0) (co.holds[slot] = co.holds[slot] || []).push(hold); }
+    co.downAt[slot] = undefined; co.relAt[slot] = t;
+    if (other >= 0 && co.downAt[other] !== undefined) { const over = dt(t, co.pressAt[other]); if (over >= 0 && over <= 250) { addSwitch(slot, other, -over); co.relAt[slot] = undefined; } }
+  }
+  renderCoachSoon();
+}
+function addSwitch(from, to, gap) { co.switches.push([slotName(from) + ' to ' + slotName(to), gap, new Date().toLocaleTimeString()]); if (co.switches.length > 2000) co.switches.shift(); }
+let coachTimer = 0; const renderCoachSoon = () => { if (!coachTimer) coachTimer = setTimeout(() => { coachTimer = 0; renderCoach(); }, 150); };
+const sayGap = g => Math.abs(g) <= 1 ? 'exact' : g < 0 ? -g + ' ms overlap' : g + ' ms gap';
+function renderCoach() {
+  const S = co.switches, g = S.map(x => x[1]);
+  setNum('co-n', S.length); setNum('co-gap', S.length ? sayGap(median(g)) : '-'); setNum('co-clean', S.length ? Math.round(g.filter(v => Math.abs(v) <= 15).length / S.length * 100) + '%' : '-');
+  const allHolds = [].concat(...[A_SLOT, D_SLOT].map(s => co.holds[s] || [])); setNum('co-tap', allHolds.length ? Math.min(...allHolds) + ' ms' : '-');
+  const bins = 24, h = new Array(bins).fill(0); g.forEach(v => { h[Math.max(0, Math.min(bins - 1, Math.floor((v + 60) / 5)))]++; });
+  const mx = Math.max(1, ...h), hist = $('co-hist'); if (hist.children.length !== bins) hist.innerHTML = h.map(() => '<div></div>').join('');
+  h.forEach((n, i) => { hist.children[i].style.height = (n / mx * 100) + '%'; hist.children[i].className = i >= 9 && i <= 14 ? 'clean' : i < 9 ? 'over' : ''; });
+  $('co-table').tBodies[0].innerHTML = S.slice(-30).reverse().map(x => `<tr><td>${x[0]}</td><td><span class="tag ${Math.abs(x[1]) <= 15 ? 'g' : 'w'}">${sayGap(x[1])}</span></td><td>${x[2]}</td></tr>`).join('');
+  $('co-holds').tBodies[0].innerHTML = Object.keys(co.holds).sort((a, b) => co.holds[b].length - co.holds[a].length).slice(0, 14).map(s => { const a = co.holds[s].slice().sort((x, y) => x - y);
+    return `<tr><td>${slotName(+s)}</td><td>${a.length}</td><td>${a[0]} ms</td><td>${a[a.length >> 1]} ms</td><td>${a[a.length - 1]} ms</td></tr>`; }).join('');
+  coachAdvice();
+}
+// Turns the swap timings into plain advice, one block per direction.
+function coachAdvice() {
+  const S = co.switches, A = slotName(A_SLOT), D = slotName(D_SLOT), NEED = 15, out = [], meds = {};
+  const block = (tag, cls, title, lines) => `<div class="stat"><div class="row" style="gap:10px;margin-bottom:6px"><span class="tag ${cls}">${tag}</span><b>${title}</b></div>${lines.map(l => `<div class="muted" style="font-size:14px">${l}</div>`).join('')}</div>`;
+  for (const [from, to] of [[A, D], [D, A]]) {
+    const v = S.filter(x => x[0] === from + ' to ' + to).map(x => x[1]).sort((x, y) => x - y), name = from + ' to ' + to;
+    if (v.length < NEED) { out.push(block(v.length + ' of ' + NEED, 'w', name, ['Not enough changes yet.'])); continue; }
+    const med = v[v.length >> 1], lo = v[Math.floor(v.length * .1)], hi = v[Math.floor(v.length * .9)], spread = hi - lo, lines = []; meds[name] = med;
+    let tag = 'Clean', cls = 'g';
+    if (med < -15) { tag = 'Overlap'; cls = 'w'; lines.push(`You press ${to} about ${-med} ms before ${from} has let go. For that moment both keys are down, so you stand still.`, `To fix: lift ${from} sooner. On the Performance tab, a smaller release sensitivity on ${from} makes it let go with less upward movement.`); }
+    else if (med > 15) { tag = 'Gap'; cls = 'w'; lines.push(`${to} goes down about ${med} ms after ${from} lets go. For that moment no key is down, so you coast.`, `To fix: ${to} is firing late. A shallower press point on ${to}, or Fast Press on it, makes it fire sooner.`); }
+    else lines.push(`${to} takes over within ${Math.abs(med)} ms of ${from} letting go. Nothing to change.`);
+    lines.push(spread > 40 ? `Uneven: your changes range from ${sayGap(lo)} to ${sayGap(hi)}. Timing that moves around this much is a finger habit, and no setting fixes it. Practise the change slowly until the numbers bunch up.` : `Steady: most of your changes land within ${spread} ms of each other.`);
+    out.push(block(tag, cls, name, lines));
+  }
+  const k = Object.keys(meds);
+  if (k.length === 2) { const d = Math.abs(meds[k[0]]) - Math.abs(meds[k[1]]);
+    if (Math.abs(d) >= 12) out.push(block('Lopsided', 'w', 'One direction is slower', [`${d > 0 ? k[0] : k[1]} wastes about ${Math.abs(d)} ms more than the other way. Work on that one first.`])); }
+  if (S.length >= NEED) { const dead = Math.round(S.reduce((a, x) => a + Math.abs(x[1]), 0) / S.length);
+    out.unshift(block(dead + ' ms', dead <= 15 ? 'g' : 'w', 'Time lost on an average change', ['This is how long you are not yet moving the new way, counting overlaps and gaps alike. Under 15 ms is as good as it gets.'])); }
+  $('co-advice').innerHTML = out.join('');
+}
+$('co-clear').onclick = () => { co.switches.length = 0; co.holds = {}; renderCoach(); };
+renderCoach();
+
+// Roles are yours to set: click a key on the Setups tab to cycle it through nothing, movement, ability. Saved in this browser.
+let roles = {}; try { roles = JSON.parse(localStorage.getItem('kl-roles') || 'null') || {}; } catch (e) {}
+if (!Object.keys(roles).length) { ['W','A','S','D'].forEach(l => roles[SLOT(l)] = 'm'); ['Q','E','C','X'].forEach(l => roles[SLOT(l)] = 'a'); }
+const MOVE = { includes: l => KEYS.some(k => k.label === l && roles[k.slot] === 'm') }, ABIL = { includes: l => KEYS.some(k => k.label === l && roles[k.slot] === 'a') };
+const namesOf = r => KEYS.filter(k => roles[k.slot] === r).map(k => k.label).join(' ') || 'none';
+function paintRoles() { KEYS.forEach(k => { const c = cell('kb-setup', k.slot); c.classList.toggle('r-move', roles[k.slot] === 'm'); c.classList.toggle('r-abil', roles[k.slot] === 'a'); });
+  $('lg-move').textContent = 'Movement: ' + namesOf('m'); $('lg-abil').textContent = 'Abilities: ' + namesOf('a'); }
+const cycleRole = c => { if (!c) return; const s = +c.dataset.slot, r = roles[s]; if (!r) roles[s] = 'm'; else if (r === 'm') roles[s] = 'a'; else delete roles[s]; try { localStorage.setItem('kl-roles', JSON.stringify(roles)); } catch (e) {} paintRoles(); };
+$('kb-setup').onclick = e => cycleRole(e.target.closest('.k'));
+$('kb-setup').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cycleRole(e.target.closest('.k')); } };
+const fieldsOf = p => ({ mode:p.mode, act:p.act, rtf:p.rtf, rtp:p.rtp, rtr:p.rtr, dzt:p.dzt, dzb:p.dzb });
+$('su-apply').onclick = async () => {
+  const mv = KEYS.filter(k => MOVE.includes(k.label)), ab = KEYS.filter(k => ABIL.includes(k.label));
+  if (mv.concat(ab).some(k => !params[k.slot])) { shake($('su-apply')); toast('Key settings have not been read yet', true); return; }
+  if (busy) return; busy = true; setMode(); swapLabel($('su-apply'), 'Applying'); let bad = 0;
+  undo = { keys: mv.concat(ab).map(k => [k, fieldsOf(params[k.slot])]), fpOff: new Set(fpOff) };
+  const was = Object.fromEntries(undo.keys.map(([k, f]) => [k.slot, f]));
+  for (const k of mv) { const f = Object.assign({}, was[k.slot]); Object.assign(f, { mode:1, rtf:1000, rtp:150, rtr:150 }); try { await later(() => writeKey(k, f)); if (params[k.slot].mode !== 1 || params[k.slot].rtf !== 1000) bad++; } catch (e) { bad++; } }
+  for (const k of ab) { const f = Object.assign({}, was[k.slot]); Object.assign(f, { mode:0, act:1800 }); try { await later(() => writeKey(k, f)); if (params[k.slot].mode !== 0 || params[k.slot].act !== 1800) bad++; } catch (e) { bad++; } }
+  try { if (custom) { fpOff = new Set(KEYS.filter(k => !MOVE.includes(k.label)).map(k => k.slot)); await sendMask(); $('fp-on').checked = true; $('fr-on').checked = false; $('sg-on').checked = false; showFast(); await sendFast(); } } catch (e) { bad++; note('setup: ' + e.message); }
+  busy = false; setMode();
+  if (bad) { swapLabel($('su-apply'), 'Apply Valorant setup'); shake($('su-apply')); toast(bad + ' parts of the setup did not apply', true); }
+  else { swapLabel($('su-apply'), 'Applied'); toast('Valorant setup is on the keyboard'); setTimeout(() => swapLabel($('su-apply'), 'Apply Valorant setup'), 1800); }
+};
+$('su-undo').onclick = async () => { if (!undo || busy) return; busy = true; setMode(); let bad = 0;
+  const u = undo;
+  for (const [k, f] of u.keys) { try { await later(() => writeKey(k, f)); } catch (e) { bad++; } }
+  try { if (custom) { fpOff = u.fpOff; await sendMask(); } } catch (e) { bad++; }
+  undo = null; busy = false; setMode(); bad ? toast(bad + ' keys could not be restored', true) : toast('Previous settings restored'); };
+
+paintRoles();
+
+// ---------- learn ----------
+const median = a => a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : 0;
+let suggestion = 0;
+function renderLearn() {
+  const P = learn.presses, sp = P.filter(p => p[2] >= 1000).map(p => p[1]), brush = P.filter(p => p[2] < 1000).length;
+  setNum('ln-n', P.length); setNum('ln-brush', P.length ? brush : '-');
+  $('ln-bar').style.width = Math.min(100, sp.length / 40 * 100) + '%'; $('ln-goal').textContent = sp.length >= 40 ? 'Enough presses recorded. More makes the suggestion steadier.' : `${sp.length} of 40 presses needed for a suggestion.`;
+  const bins = 40, lo = Math.log(15), hi = Math.log(2000), h = new Array(bins).fill(0);
+  sp.forEach(s => { h[Math.max(0, Math.min(bins-1, Math.floor((Math.log(Math.max(15, s)) - lo) / (hi - lo) * bins)))]++; });
+  let best = -1, bestScore = 0; const tot = sp.length, sum = h.reduce((a, n, i) => a + n*i, 0);
+  for (let t = 1, n0 = 0, s0 = 0; t < bins; t++) { n0 += h[t-1]; s0 += h[t-1]*(t-1); const n1 = tot - n0; if (!n0 || !n1) continue; const d = s0/n0 - (sum - s0)/n1, sc = n0*n1*d*d; if (sc > bestScore) { bestScore = sc; best = t; } }
+  const split = best > 0 ? Math.exp(lo + best/bins*(hi - lo)) : 0, fast = sp.filter(s => s >= split), slow = sp.filter(s => s < split);
+  const mx = Math.max(1, ...h), hist = $('ln-hist'); if (hist.children.length !== bins) hist.innerHTML = h.map(() => '<div></div>').join('');
+  h.forEach((n, i) => { hist.children[i].style.height = (n/mx*100) + '%'; hist.children[i].className = best > 0 && i >= best ? 'fast' : ''; });
+  setNum('ln-fast', fast.length ? median(fast) + ' mm/s' : '-'); setNum('ln-slow', slow.length ? median(slow) + ' mm/s' : '-');
+  if (sp.length >= 40 && fast.length >= 8 && slow.length >= 8) {
+    suggestion = Math.max(100, Math.round(Math.sqrt(median(slow) * median(fast)) / 25) * 25);
+    const caught = Math.round(fast.filter(s => s >= suggestion).length / fast.length * 100), leak = slow.filter(s => s >= suggestion).length;
+    $('ln-sug').innerHTML = `Set the speed line to <b class="good">${suggestion} mm/s</b>. It sits between your slow presses (around ${median(slow)}) and your fast ones (around ${median(fast)}). In this recording it fires early on ${caught}% of your fast presses and on ${leak} of your ${slow.length} slow ones.`;
+    $('ln-apply').disabled = !custom;
+  } else { suggestion = 0; $('ln-apply').disabled = true; $('ln-sug').textContent = sp.length < 40 ? 'Record at least 40 full presses to get a suggestion.' : 'Your presses are all in one speed range so far. Mix in some slow, careful presses and some fast taps.'; }
+  const per = {}; P.forEach(p => (per[p[0]] = per[p[0]] || []).push(p));
+  $('ln-keys').tBodies[0].innerHTML = Object.keys(per).sort((a, b) => per[b].length - per[a].length).map(s => { const a = per[s].map(p => p[1]).sort((x, y) => x - y);
+    return `<tr><td>${slotName(+s)}</td><td>${a.length}</td><td>${a[0]}</td><td>${a[a.length >> 1]}</td><td>${a[a.length-1]}</td><td>${per[s].filter(p => p[2] < 1000).length}</td></tr>`; }).join('');
+}
+$('ln-start').onclick = () => { learn.on = !learn.on; swapLabel($('ln-start'), learn.on ? 'Stop recording' : 'Start recording'); if (learn.on) toast('Recording. Play or type as usual.'); };
+$('ln-reset').onclick = () => { learn.presses.length = 0; renderLearn(); };
+$('ln-apply').onclick = () => { if (!suggestion) return; $('fp-spd').value = suggestion; $('fp-on').checked = true; showFast();
+  sendFast().then(() => { swapLabel($('ln-apply'), 'Applied'); toast('Speed line set to ' + suggestion + ' mm/s'); setTimeout(() => swapLabel($('ln-apply'), 'Use this speed line'), 1800); }).catch(e => { shake($('ln-apply')); toast('Not sent: ' + e.message, true); }); };
+renderLearn();
+
+// ---------- habits: the keyboard's touch log, kept per key in this browser ----------
+const NEED = 25, KEEP = 400;
+const dna = { on:false, t:{}, applied:{}, dirty:false };
+try { const o = JSON.parse(localStorage.getItem('kl-dna') || 'null'); if (o) { dna.t = o.t || {}; dna.applied = o.applied || {}; } } catch (e) {}
+function saveDna() { dna.dirty = false; try { localStorage.setItem('kl-dna', JSON.stringify({ t:dna.t, applied:dna.applied })); } catch (e) { note('could not save what was learned: ' + e.message); } }
+setInterval(() => { if (dna.dirty) saveDna(); }, 5000);
+let touchIdx = null;
+async function drainTouches() {
+  for (let pass = 0; pass < 8; pass++) {
+    const i0 = touchIdx || 0, d = await rowReq(T_TLOG, 0, [i0 & 255, (i0 >> 8) & 255]), w = u32(d, 4);
+    if (touchIdx === null) { touchIdx = w; return; }
+    const avail = (w - touchIdx) >>> 0; if (avail > 256) { touchIdx = (w - 256) >>> 0; continue; }
+    const n = Math.min(avail, 6);
+    for (let i = 0; i < n; i++) { const a = u32(d, 8 + i*8), b = u32(d, 12 + i*8); addTouch((a >>> 24) & 0x7f, a >>> 31, b & 255, (b >>> 8) & 255, (b >>> 16) & 255, b >>> 24); }
+    touchIdx = (touchIdx + n) >>> 0; if (avail <= 6) break;
+  }
+}
+// One touch is packed into one number: counted, how long, release speed, press speed, depth.
+function addTouch(slot, reg, d16, down, up, dur) {
+  if (!dna.on || !bySlot[slot]) return;
+  const a = dna.t[slot] = dna.t[slot] || []; a.push(((reg << 31) | (Math.min(127, dur >> 1) << 24) | (up << 16) | (down << 8) | d16) >>> 0); if (a.length > KEEP) a.shift();
+  dna.dirty = true; renderDnaSoon();
+}
+const unpack = p => ({ reg:p >>> 31, dur:((p >>> 24) & 127) * 16, up:(p >>> 16) & 255, down:(p >>> 8) & 255, depth:(p & 255) * 16 });
+const quant = (a, f) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(f * s.length))]; };
+const mmps = u => u >= 255 ? '1580+' : String(Math.round(u * SCANS_PER_MS));
+function analyse(slot) {
+  const T = (dna.t[slot] || []).map(unpack), p = params[slot], pp = p ? (p.mode ? p.rtf : p.act) : 2000;
+  const press = T.filter(t => t.reg), light = T.filter(t => !t.reg);
+  const r = { slot, n:T.length, press:press.length, light:light.length, pp, notes:[], line:0, early:0 };
+  if (press.length) { r.speed = quant(press.map(t => t.down), .5); r.up = quant(press.map(t => t.up), .5); r.depth = quant(press.map(t => t.depth), .5); }
+  let rests = 0, shorts = 0, brushes = 0; light.forEach(t => t.dur >= 400 ? rests++ : t.depth >= pp * .75 ? shorts++ : brushes++);
+  if (rests >= 3) r.notes.push(['w', 'rested on ' + rests + ' times']);
+  if (brushes >= 3) r.notes.push(['w', 'brushed ' + brushes + ' times']);
+  if (shorts >= 3) r.notes.push(['w', 'stopped just short ' + shorts + ' times']);
+  if (press.length < NEED) return r;
+  const lSpeed = light.length >= 5 ? quant(light.map(t => t.down), .95) : 0, lDepth = light.length >= 5 ? quant(light.map(t => t.depth), .95) : 0;
+  r.line = Math.max(16, Math.min(200, Math.max(quant(press.map(t => t.down), .2), lSpeed + 8)));    // catch 4 presses in 5, but stay above the touches that did not count
+  r.caught = Math.round(press.filter(t => t.down >= r.line).length / press.length * 100);
+  r.early = Math.max(200, Math.min(Math.max(200, Math.min(1000, pp - 100)), Math.ceil(Math.max(300, lDepth + 100) / 50) * 50));
+  if (light.length >= 5 && lSpeed + 8 > r.speed) r.notes.push(['w', 'light touches are as fast as your presses']);
+  if (light.length >= 5) { const floor = Math.max(400, Math.ceil((quant(light.map(t => t.depth), 1) + 200) / 50) * 50); if (pp - floor >= 300) r.notes.push(['g', 'could fire at ' + mm(floor) + ' mm']); }
+  return r;
+}
+let dnaTimer = 0; const renderDnaSoon = () => { if (!dnaTimer) dnaTimer = setTimeout(() => { dnaTimer = 0; renderDna(); }, 300); };
+function renderDna() {
+  const all = KEYS.map(k => analyse(k.slot)), rows = all.filter(r => r.n), ready = rows.filter(r => r.line);
+  const tot = rows.reduce((a, r) => a + r.n, 0), pr = rows.reduce((a, r) => a + r.press, 0), most = Math.max(0, ...rows.map(r => r.press));
+  setNum('dn-n', tot); setNum('dn-press', pr); setNum('dn-light', tot - pr); setNum('dn-keys', ready.length);
+  $('dn-bar').style.width = Math.min(100, most / NEED * 100) + '%';
+  $('dn-goal').textContent = ready.length ? `${ready.length} ${ready.length === 1 ? 'key has' : 'keys have'} a setting ready. More recording makes it steadier and covers more keys.` : most ? `${most} of ${NEED} presses on your most used key.` : dna.on ? 'Recording. Play or type as you normally would.' : 'Press Start, then play or type as you normally would.';
+  all.forEach(r => { const c = cell('kb-dna', r.slot); if (!c) return; const warn = r.notes.some(n => n[0] === 'w');
+    c.classList.toggle('h-warn', warn); c.classList.toggle('h-good', !warn && !!r.line); c.lastChild.textContent = r.line ? mmps(r.line) : r.n ? r.n : ''; });
+  const fpOn = $('fp-on').checked;
+  $('dn-table').tBodies[0].innerHTML = rows.sort((a, b) => b.n - a.n).map(r => { const ap = dna.applied[r.slot], off = !fpOn || fpOff.has(r.slot);
+    const notes = r.notes.map(n => `<span class="tag ${n[0]}">${n[1]}</span>`).concat(ap ? ['<span class="tag g">on keyboard</span>'] : [], r.line && off ? ['<span class="muted">Fast Press is off for this key</span>'] : []).join(' ');
+    return `<tr><td>${slotName(r.slot)}</td><td>${r.press}</td><td>${r.light}</td><td>${r.press ? mmps(r.speed) + ' mm/s' : '-'}</td><td>${r.press ? mmps(r.up) + ' mm/s' : '-'}</td><td>${r.press ? mm(r.depth) + ' mm' : '-'}</td><td>${r.line ? mmps(r.line) + ' mm/s <span class="muted">catches ' + r.caught + '%</span>' : '<span class="muted">' + r.press + ' of ' + NEED + '</span>'}</td><td>${r.line ? mm(r.early) + ' mm' : '-'}</td><td>${notes}</td></tr>`; }).join('')
+    || '<tr><td colspan="9" class="muted">Nothing recorded yet.</td></tr>';
+  $('dn-apply').disabled = !ready.length || !learnFw; $('dn-clear').disabled = !Object.keys(dna.applied).length || !learnFw;
+}
+$('dn-start').onclick = () => { dna.on = !dna.on; swapLabel($('dn-start'), dna.on ? 'Stop recording' : 'Start recording'); if (dna.on) toast('Recording. Play or type as usual.'); else saveDna(); renderDna(); };
+$('dn-reset').onclick = () => { dna.t = {}; saveDna(); renderDna(); toast('Recorded touches forgotten'); };
+$('dn-apply').onclick = () => { const ready = KEYS.map(k => analyse(k.slot)).filter(r => r.line); if (!ready.length) return;
+  dna.applied = {}; ready.forEach(r => dna.applied[r.slot] = [r.line, Math.round(r.early / 8)]); saveDna(); swapLabel($('dn-apply'), 'Sending');
+  later(pushKeyp).then(() => { swapLabel($('dn-apply'), 'Applied'); toast(`${ready.length} ${ready.length === 1 ? 'key now uses its' : 'keys now use their'} own speed line and early depth`); setTimeout(() => swapLabel($('dn-apply'), 'Apply to keyboard'), 1800); renderDna(); })
+    .catch(e => { swapLabel($('dn-apply'), 'Apply to keyboard'); shake($('dn-apply')); toast('Not sent: ' + e.message, true); }); };
+$('dn-clear').onclick = () => { dna.applied = {}; saveDna(); renderDna();
+  later(pushKeyp).then(() => toast('Every key is back on the shared Fast Press setting')).catch(e => { shake($('dn-clear')); toast('Not sent: ' + e.message, true); }); };
+renderDna();
+
+// ---------- health ----------
+function healthStep(n) { ['hs-1','hs-2','hs-3'].forEach((id, i) => { $(id).classList.toggle('now', i + 1 === n); $(id).classList.toggle('done', i + 1 < n); }); }
+function healthTick() {
+  if (health.phase === 1) { const p = Math.min(1, (performance.now() - health.t0) / 4000); $('h-bar').style.width = (p * 50) + '%';
+    if (p >= 1) { health.phase = 2; healthStep(2); $('h-msg').textContent = 'Now press every key to the bottom once. Skip Win and Fn.'; $('h-finish').disabled = false; } }
+  else if (health.phase === 2) { const need = HKEYS(), done = need.filter(k => (health.deep[k.slot] || 0) > 2500).length; $('h-bar').style.width = (50 + done / need.length * 50) + '%'; $('h-msg').textContent = `${done} of ${need.length} keys pressed. Skip Win and Fn. Keys turn white as they pass.`; if (done === need.length) finishHealth(); }
+}
+function finishHealth() {
+  health.phase = 0; $('h-finish').disabled = true; swapLabel($('h-start'), 'Run again'); $('h-start').disabled = false; $('h-bar').style.width = '100%';
+  const noise = {}; KEYS.forEach(k => { const a = health.adc[k.slot] || []; noise[k.slot] = a.length ? Math.max(...a) - Math.min(...a) : 0; });
+  const medNoise = median(Object.values(noise)), deeps = KEYS.map(k => health.deep[k.slot] || 0).filter(v => v > 2500), medDeep = median(deeps) || 3400;
+  const rows = []; let warn = 0, bad = 0;
+  KEYS.forEach(k => { const s = k.slot, n = noise[s], rest = health.rest[s] || 0, deep = health.deep[s] || 0, f = []; let lvl = 0;
+    if (rest > 0) { f.push('reads ' + mm(rest) + ' mm while untouched'); lvl = 2; }
+    if (n > Math.max(6, medNoise * 3)) { f.push('sensor noisier than the others'); lvl = Math.max(lvl, 1); }
+    if (!deep) { if (!HSKIP.includes(k.label)) { f.push('not pressed in step 2'); lvl = Math.max(lvl, 1); } } else if (deep < medDeep * 0.88) { f.push('stops ' + mm(medDeep - deep) + ' mm short of full depth'); lvl = Math.max(lvl, deep < medDeep * 0.75 ? 2 : 1); }
+    const c = cell('kb-health', s); c.classList.remove('h-good','h-warn','h-bad'); if (deep || lvl || !HSKIP.includes(k.label)) c.classList.add(lvl === 2 ? 'h-bad' : lvl === 1 ? 'h-warn' : 'h-good'); c.lastChild.textContent = deep ? mm(deep) : '';
+    if (lvl) { lvl === 2 ? bad++ : warn++; rows.push(`<tr><td>${k.label}</td><td><span class="tag ${lvl === 2 ? 'b' : 'w'}">${f.join(', ')}</span></td><td>${n}</td><td>${mm(rest)} mm</td><td>${deep ? mm(deep) + ' mm' : '-'}</td></tr>`); } });
+  $('h-table').tBodies[0].innerHTML = rows.join('') || '<tr><td colspan="5" class="good">Every key was steady at rest and reached full depth.</td></tr>';
+  const good = KEYS.length - warn - bad; $('hs-sum').textContent = `${good} healthy, ${warn} to watch, ${bad} to fix`; healthStep(4);
+  $('h-msg').textContent = 'Typical full press on this board: ' + mm(medDeep) + ' mm. Typical sensor noise: ' + medNoise + '.';
+  toast(bad || warn ? `${bad + warn} ${bad + warn === 1 ? 'key needs' : 'keys need'} a look` : 'All ' + KEYS.length + ' keys look healthy', !!bad);
+}
+$('h-start').onclick = () => { if (!dev) return; health.adc = {}; health.rest = {}; health.deep = {}; health.t0 = performance.now(); health.phase = 1; healthStep(1);
+  document.querySelectorAll('#kb-health .k').forEach(c => { c.classList.remove('h-good','h-warn','h-bad'); c.lastChild.textContent = ''; });
+  $('h-table').tBodies[0].innerHTML = ''; $('hs-sum').textContent = 'Running'; $('h-start').disabled = true; $('h-msg').textContent = 'Keep your hands off the keyboard.'; $('h-bar').style.width = '0%'; };
+$('h-finish').onclick = finishHealth;
+
+// ---------- device ----------
+function renderDevice() {
+  const rows = [['Keyboard', dev ? dev.productName : 'None connected'], ['Version', info ? info.fw : '-'], ['Firmware', custom ? (learnFw ? 'Fast Press build with touch log' : 'Fast Press build') : dev ? 'Standard' : '-'],
+    ['Keyboard clock', custom ? ticksPerSec.toFixed(0) + ' ticks per second' : '-'],
+    ['Scan rate', scanRate ? scanRate.toFixed(1) + ' scans per millisecond' : custom ? 'Hold one key down to measure' : '-']];
+  $('dev-info').innerHTML = rows.map(r => `<tr><td class="muted">${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+}
+
+// ---------- backups: kept in this browser, one list per keyboard ----------
+let backups = {}; try { backups = JSON.parse(localStorage.getItem('kl-backups') || '{}') || {}; } catch (e) {}
+const myBackups = () => info && backups[info.serial] || [];
+const snapshot = () => Object.fromEntries(KEYS.map(k => [k.slot, fieldsOf(params[k.slot])]));
+const sameKeys = (a, b) => KEYS.every(k => a[k.slot] && b[k.slot] && sameKey(a[k.slot], b[k.slot]));
+function saveBackup() {                                         // the first one is never thrown away
+  const L = backups[info.serial] = backups[info.serial] || [], keys = snapshot();
+  if (L.length && sameKeys(L[L.length - 1].keys, keys)) return;
+  L.push({ t:new Date().toISOString(), fw:info.fw, keys }); if (L.length > 10) L.splice(1, 1);
+  try { localStorage.setItem('kl-backups', JSON.stringify(backups)); } catch (e) { note('backup not saved: ' + e.message); toast('This browser could not save a backup. Download a copy from the Device tab before changing anything.', true); }
+}
+function renderBackups() { const L = myBackups(), sel = $('bk-list'), keep = sel.value;
+  sel.innerHTML = ''; L.forEach((b, i) => { const o = document.createElement('option'); o.value = i; o.textContent = new Date(b.t).toLocaleString() + (i ? '' : ' (first time connected)'); sel.appendChild(o); });
+  if (keep && L[+keep]) sel.value = keep;
+  sel.hidden = !L.length; $('bk-restore').disabled = !canWrite || busy || !L.length; $('bk-save').disabled = !canWrite || busy; $('bk-load').disabled = !canWrite || busy;
+  if (!dev) $('bk-msg').textContent = 'Connect a keyboard to see its backups.'; else if (!busy) $('bk-msg').textContent = L.length ? 'Download a copy saves the settings that are on the keyboard right now.' : 'No backup yet.'; }
+async function restoreKeys(keys) {
+  if (!canWrite || busy) return; busy = true; setMode(); let done = 0, bad = 0;
+  const todo = KEYS.filter(k => !sameKey(params[k.slot], keys[k.slot]));
+  for (const k of todo) { $('bk-msg').textContent = `Restoring ${done + bad + 1} of ${todo.length} keys. Leave the keyboard plugged in.`;
+    try { await later(() => writeKey(k, keys[k.slot])); if (sameKey(params[k.slot], keys[k.slot])) done++; else throw new Error('read back different'); } catch (e) { bad++; note('restore ' + k.label + ': ' + e.message); } }
+  busy = false; undo = null; setMode();
+  if (bad) toast(`${bad} of ${todo.length} keys could not be restored`, true); else toast(todo.length ? `${done} ${done === 1 ? 'key' : 'keys'} restored and checked` : 'The keyboard already has these settings');
+}
+$('bk-restore').onclick = () => { const b = myBackups()[+$('bk-list').value]; if (b && KEYS.every(k => sane(b.keys[k.slot]))) restoreKeys(b.keys); else toast('That backup is damaged', true); };
+$('bk-save').onclick = () => { const a = document.createElement('a'), t = new Date().toISOString();
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ app:'keyboard-lab', board:BOARD, fw:info.fw, t, keys:snapshot() })], { type:'application/json' }));
+  a.download = 'ae64-max-settings-' + t.slice(0, 10) + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+$('bk-load').onclick = () => $('bk-file').click();
+$('bk-file').onchange = async () => { const f = $('bk-file').files[0]; $('bk-file').value = ''; if (!f) return;
+  try { const o = JSON.parse(await f.text()); if (o.app !== 'keyboard-lab' || o.board !== BOARD || !o.keys || !KEYS.every(k => sane(o.keys[k.slot]))) throw 0; await restoreKeys(o.keys); }
+  catch (e) { toast('That file is not a backup from this page', true); } };
+
+// ---------- report a tester can paste ----------
+function report() {
+  const groups = {}; KEYS.forEach(k => { const p = params[k.slot], s = p ? `mode ${p.mode}, press ${mm(p.act)}, rt start ${mm(p.rtf)}, re-press ${mm(p.rtp)}, release ${mm(p.rtr)}, top ${mm(p.dzt)}, bottom ${mm(p.dzb)}` : 'not read'; (groups[s] = groups[s] || []).push(k.label); });
+  return ['Keyboard Lab report', 'What went wrong: (type here)', '', 'Page: ' + VERSION, 'When: ' + new Date().toLocaleString(), 'Browser: ' + navigator.userAgent,
+    'Keyboard: ' + (dev ? dev.productName : 'not connected'), 'Firmware: ' + (info ? info.fw + (custom ? ' (Fast Press build)' : '') : '-'), 'Changes: ' + (canWrite ? 'allowed' : 'locked') + (readFails ? ', ' + readFails + ' keys not read' : ''),
+    'Health: ' + $('hs-sum').textContent, ...[...$('h-table').tBodies[0].rows].map(r => '  ' + [...r.cells].map(c => c.textContent).join(' | ')), '', 'Settings (mm):', ...Object.entries(groups).map(([s, k]) => '  ' + k.join(' ') + ': ' + s), '', 'Messages:', $('raw').textContent].join('\n');
+}
+$('rp-copy').onclick = async () => { const s = report();
+  try { await navigator.clipboard.writeText(s); swapLabel($('rp-copy'), 'Copied'); toast('Report copied. Paste it in a message.'); setTimeout(() => swapLabel($('rp-copy'), 'Copy report'), 1800); }
+  catch (e) { const a = $('rp-text'); a.hidden = false; a.value = s; a.select(); toast('Press Ctrl+C to copy the report', true); } };
+
+setMode();
+if (navigator.hid) listDevices().catch(e => status('Not connected', 'bad'));
+</script>
+</body>
+</html>
